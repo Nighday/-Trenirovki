@@ -67,6 +67,7 @@ header h1{font-size:20px;margin:0;flex:1}
 .seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px}
 .seg button{min-height:38px;padding:0 12px;border-radius:9px;font-size:14px}
 .seg button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.wkhint{font-size:12px;color:var(--tx2);margin-top:6px}
 .lead{color:var(--tx2);font-size:14px;margin:8px 0 0}
 .ex{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
 .ex.alldone{border-color:var(--ok);background:linear-gradient(var(--okbg),var(--okbg)) padding-box}
@@ -137,6 +138,12 @@ header h1{font-size:20px;margin:0;flex:1}
 .tech li{margin:5px 0;font-size:15px}
 .tech .bad{background:light-dark(#fff1f0,#331a1a);border-radius:12px;padding:8px 12px;margin-top:12px}
 .tech .alt{background:var(--accbg);border-radius:12px;padding:8px 12px;margin-top:10px}
+.hcard{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px}
+.hd{font-weight:700;margin-bottom:4px}
+.hrow{font-size:15px;margin-top:4px}
+.hok{color:var(--ok);font-size:14px}
+.hno{color:var(--warn);font-size:14px}
+.hw{margin:4px 0 0;padding-left:18px;font-size:14px;color:var(--tx2)}
 .altbtn{margin-top:10px}
 /* figure drawing */
 .fig line,.thumb line,.fig path,.thumb path{stroke-linecap:round;fill:none}
@@ -172,6 +179,7 @@ header h1{font-size:20px;margin:0;flex:1}
 <div class="wrap">
  <header>
   <h1>Тренировки v5</h1>
+  <button class="ib" id="histBtn" aria-label="История тренировок">История</button>
   <button class="ib" id="themeBtn" aria-label="Тема оформления">◐</button>
  </header>
  <div class="datebar">
@@ -245,8 +253,11 @@ function blankDoc(date){return {date, day:null, d:{}}}
 function dayRec(date,key){const doc=docs[date]||(docs[date]=blankDoc(date));return doc.d[key]||(doc.d[key]={s:{},w:{},c:{}})}
 
 // week mode: "1" | "2" | "6"
-function setsFor(it){if(!it.sets)return 0;if(S.week==="1")return Math.max(1,it.sets-1);if(S.week==="6")return Math.min(2,it.sets);return it.sets}
-function units(day,date){let total=0,done=0;const r=(docs[date]&&docs[date].d[day.key])||{s:{},c:{}};day.items.forEach((it,i)=>{if(it.sets){const n=setsFor(it);total+=n;const a=(r.s&&r.s[i])||[];for(let j=0;j<n;j++)if(a[j])done++}else{total+=1;if(r.c&&r.c[i])done++}});return{total,done}}
+function weekNo(w){w=w||P.week||1;return ((w-1)%6)+1}
+function modeOf(w){const n=weekNo(w);return n===1?"1":n===6?"6":"2"}
+function modeFor(date){const d=docs[date];return modeOf(d&&d.wk?d.wk:P.week)}
+function setsFor(it,date){if(!it.sets)return 0;const m=modeFor(date||S.date);if(m==="1")return Math.max(1,it.sets-1);if(m==="6")return Math.min(2,it.sets);return it.sets}
+function units(day,date){let total=0,done=0;const r=(docs[date]&&docs[date].d[day.key])||{s:{},c:{}};day.items.forEach((it,i)=>{if(it.sets){const n=setsFor(it,date);total+=n;const a=(r.s&&r.s[i])||[];for(let j=0;j<n;j++)if(a[j])done++}else{total+=1;if(r.c&&r.c[i])done++}});return{total,done}}
 
 // ---------- persistence ----------
 const writeQ = {}; let writing = {};
@@ -255,14 +266,22 @@ async function flush(date){if(writing[date]){writeQ[date]=setTimeout(()=>flush(d
 function saveSettings(){const v={week:S.week,theme:S.theme,auto:S.auto};lsSet("settings",v);if(mode==="db"&&loaded.settings==="ok"){clearTimeout(writeQ.settings);writeQ.settings=setTimeout(async()=>{try{await db.collection("data/users/"+uid).doc("settings").set(v)}catch(e){}},600)}}
 
 // ---------- sequence of program days ----------
-let P = {log:[], next:null};   // log: [{date, day}] in order of finishing
+let P = {log:[], next:null, week:1, wc:0};   // log: [{date, day}] in order of finishing; week = program week (1..), wc = workouts finished this week
 const ORDER = DAYS.map(d=>d.key);
 function nextKey(){if(P.next&&ORDER.includes(P.next))return P.next;const last=P.log[P.log.length-1];if(!last)return ORDER[0];return ORDER[(ORDER.indexOf(last.day)+1)%ORDER.length]}
 function isFinished(date,key){return P.log.some(e=>e.date===date&&e.day===key)}
 function finishedOn(date){const e=[...P.log].reverse().find(e=>e.date===date);return e?e.day:null}
 function saveProg(){P.log=P.log.slice(-400);lsSet("progress",P);if(mode==="db"&&loaded.progress==="ok"){clearTimeout(writeQ.progress);writeQ.progress=setTimeout(async()=>{if(writing.progress){saveProg();return}writing.progress=true;try{await db.collection("data/users/"+uid).doc("progress").set(JSON.parse(JSON.stringify(P)))}catch(e){setStatus("Не удалось сохранить порядок тренировок в облако, он сохранён на телефоне.",true)}finally{writing.progress=false}},500)}}
-function mergeProg(remote,local){const out={log:[],next:null};const seen=new Set();for(const e of [...(remote&&remote.log||[]),...(local&&local.log||[])]){const k=e.date+"|"+e.day;if(!seen.has(k)){seen.add(k);out.log.push(Object.assign({date:e.date,day:e.day},"prev"in e?{prev:e.prev}:{}))}}out.next=remote?(remote.next||null):(local&&local.next||null);return out}
-function finishDay(key){const n=nextKey();if(isFinished(S.date,key)){const last=P.log[P.log.length-1];const isLast=last&&last.date===S.date&&last.day===key;P.log=P.log.filter(e=>!(e.date===S.date&&e.day===key));if(isLast)P.next=("prev"in last)?last.prev:key}else{P.log.push({date:S.date,day:key,prev:P.next||null});P.next=key===n?null:n}saveProg();render()}
+function mergeProg(remote,local){const out={log:[],next:null};const seen=new Set();for(const e of [...(remote&&remote.log||[]),...(local&&local.log||[])]){const k=e.date+"|"+e.day;if(!seen.has(k)){seen.add(k);out.log.push(Object.assign({date:e.date,day:e.day},"prev"in e?{prev:e.prev}:{}))}}out.next=remote?(remote.next||null):(local&&local.next||null);const src=remote&&remote.week?remote:local;out.week=(src&&src.week)||1;out.wc=(src&&src.wc)||0;return out}
+function finishDay(key){const n=nextKey();
+  if(isFinished(S.date,key)){const last=P.log[P.log.length-1];const isLast=last&&last.date===S.date&&last.day===key;P.log=P.log.filter(e=>!(e.date===S.date&&e.day===key));
+    if(isLast){P.next=("prev"in last)?last.prev:key;if("pw"in last){P.week=last.pw;P.wc=last.pwc}}else if(P.wc>0)P.wc--}
+  else{const e={date:S.date,day:key,prev:P.next||null,pw:P.week||1,pwc:P.wc||0};P.log.push(e);P.next=key===n?null:n;
+    touchDay(key);P.wc=(P.wc||0)+1;
+    if(P.wc>=7||key===ORDER[ORDER.length-1]){P.week=(P.week||1)+1;P.wc=0;S.weekToast=true}
+    schedule(S.date)}
+  saveProg();render()}
+function setWeekMode(v){const cur=modeOf(P.week);if(cur===v)return;const base=P.week-weekNo(P.week);P.week=base+(v==="1"?1:v==="6"?6:2);saveProg();const d=docs[S.date];if(d&&!isFinished(S.date,S.tab)){d.wk=P.week;schedule(S.date)}render()}
 function defaultTab(date){const doc=docs[date];const k=doc&&doc.day;const inProg=k&&!isFinished(date,k)&&units(dayByKey(k),date).done>0;
   if(date===kyivToday())return inProg?k:nextKey();return finishedOn(date)||k||wdKey(date)}
 function makeNext(key){P.next=key;saveProg();render()}
@@ -307,10 +326,11 @@ function render(){
   const nd=dayByKey(nk);const nb=$("#nextBar");nb.textContent="";
   nb.append(el("div",{class:"nl"},el("span",{class:"k",text:"Очередная тренировка"}),el("b",{text:`${nd.short} · ${nd.title}`}),el("span",{class:"np",text:" не пройдена"})));
   if(S.tab!==nk)nb.append(el("button",{class:"go",onclick:()=>{S.tab=nk;S.picked=true;render();window.scrollTo({top:0})}},"Открыть"));
-  for(const [idx,d] of DAYS.entries()){const u=units(d,S.date);const st=d.key===nk?" nx":idx<ni?" past":"";const b=el("button",{class:"tab"+st+(isFinished(S.date,d.key)||(u.total&&u.done===u.total)?" done":""),title:d.key===nk?"очередная, не пройдена":idx<ni?"пройдена в этом круге":"впереди",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>{S.tab=d.key;S.picked=true;render();window.scrollTo({top:0})}},d.short);if(d.key===wk)b.append(el("span",{class:"dot"}));tabs.append(b)}
+  for(const [idx,d] of DAYS.entries()){const u=units(d,S.date);const st=d.key===nk?" nx":idx<ni?" past":"";const b=el("button",{class:"tab"+st+(isFinished(S.date,d.key)||(u.total&&u.done===u.total)?" done":""),title:d.key===nk?"очередная, не пройдена":idx<ni?"пройдена в этом круге":"впереди",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>{S.tab=d.key;S.picked=true;clearToast();render();window.scrollTo({top:0})}},d.short);if(d.key===wk)b.append(el("span",{class:"dot"}));tabs.append(b)}
   $("#legend").textContent=`● сегодня ${WD[parseD(S.date).getUTCDay()]} · оранжевая рамка — очередная непройденная · ✓ — завершена в этот день`;
   renderDay();
 }
+function clearToast(){S.weekToast=false}
 function busy(){return loaded[S.date]==="loading"}
 function renderDay(){
   const day=dayByKey(S.tab), box=$("#day");box.textContent="";
@@ -325,9 +345,11 @@ function renderDay(){
     el("button",{class:"go",id:"swGo",onclick:swToggle},swRunning()?"Пауза":(swElapsed()?"Дальше":"Старт")),
     el("button",{class:"ib",onclick:swReset,"aria-label":"Сбросить секундомер"},"↺"));
   head.append(sw);
-  if(!day.rest_day){const seg=el("div",{class:"seg",role:"group","aria-label":"Неделя программы"});
-    [["1","Неделя 1"],["2","2–5"],["6","6 разгрузка"]].forEach(([v,t])=>seg.append(el("button",{"aria-pressed":String(S.week===v),onclick:()=>{S.week=v;saveSettings();render()}},t)));
-    head.append(el("div",{class:"week"},el("span",{text:"Подходы:"}),seg))}
+  {const m=modeFor(S.date);const seg=el("div",{class:"seg",role:"group","aria-label":"Неделя программы"});
+    [["1","Неделя 1"],["2","2–5"],["6","6 разгрузка"]].forEach(([v,t])=>seg.append(el("button",{"aria-pressed":String(m===v),onclick:()=>setWeekMode(v)},t)));
+    const left=7-(P.wc||0);
+    head.append(el("div",{class:"week"},el("span",{text:`Неделя ${weekNo()} из 6`}),seg));
+    head.append(el("div",{class:"wkhint",text:S.weekToast?`Началась неделя ${weekNo()} — подходы обновились.`:`Неделя сменится сама после воскресенья или 7-й тренировки (осталось ${left}).`}))}
   if(day.lead)head.append(el("p",{class:"lead",text:day.lead}));
   box.append(head);
   const rec=(docs[S.date]&&docs[S.date].d[day.key])||{s:{},w:{},c:{}};
@@ -365,7 +387,7 @@ function simpleCard(day,it,i,rec){
   row.append(tx);
   row.append(el("button",{class:"go",onclick:()=>startTimer(it.min*60,it.name)},`▶ ${it.min}:00`));
   card.append(row);return card}
-function touchDay(key){const doc=docs[S.date]||(docs[S.date]=blankDoc(S.date));doc.day=key;doc.date=S.date}
+function touchDay(key){const doc=docs[S.date]||(docs[S.date]=blankDoc(S.date));doc.day=key;doc.date=S.date;if(!doc.wk)doc.wk=P.week||1}
 function toggleSet(day,i,j,it){unlockAudio();const r=dayRec(S.date,day.key);const a=r.s[i]||(r.s[i]=[]);while(a.length<=j)a.push(false);a[j]=!a[j];touchDay(day.key);schedule(S.date);
   if(a[j]&&S.auto){const n=setsFor(it);let last=true;for(let k=0;k<n;k++)if(!a[k])last=false;startTimer(it.rest,last?"упражнение готово, отдых":`отдых после подхода ${j+1}`)}
   if(!swRunning()&&!swElapsed()&&a[j])swToggle();
@@ -374,7 +396,7 @@ function toggleSet(day,i,j,it){unlockAudio();const r=dayRec(S.date,day.key);cons
 // ---------- technique sheet ----------
 let flipT=null;
 function openSheet(n,it){S.sheet={n,item:it?{name:it.name,sets:it.sets,reps:it.reps,note:it.note}:null};S.frame="b"in(FIGS[n]||{})&&FIGS[n].b?"a":"a";renderSheet();$("#sheet").classList.add("open");document.body.style.overflow="hidden";startFlip()}
-function closeSheet(){S.sheet=null;$("#sheet").classList.remove("open");document.body.style.overflow="";clearInterval(flipT)}
+function closeSheet(){S.sheet=null;S.hist=false;$("#sheet").classList.remove("open");document.body.style.overflow="";clearInterval(flipT)}
 const reduce=matchMedia("(prefers-reduced-motion: reduce)");
 let flipOn=true;
 function startFlip(){clearInterval(flipT);const f=FIGS[S.sheet&&S.sheet.n];if(!f||!f.b||!flipOn||reduce.matches)return;flipT=setInterval(()=>{S.frame=S.frame==="a"?"b":"a";drawFig()},1700)}
@@ -405,7 +427,29 @@ function renderSheet(){
   if(alt)p.append(el("button",{class:"go altbtn",onclick:()=>openSheet(alt,null)},`Вариант: № ${alt} ${CAT[alt].name} →`));
   drawFig();$("#panel").scrollTop=0}
 $("#shade").addEventListener("click",closeSheet);
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.sheet)closeSheet()});
+// ---------- history ----------
+let histDays=31;
+async function openHistory(){S.hist=true;$("#sheet").classList.add("open");document.body.style.overflow="hidden";renderHistory(true);
+  if(mode==="db"){const from=addDays(kyivToday(),-histDays+1);try{const q=await db.collection("data/users/"+uid).where("date",">=",from).get();for(const sn of q.docs){if(!sn.exists)continue;const v=sn.data();if(loaded[v.date]!=="ok"){docs[v.date]=mergeDocs(JSON.parse(JSON.stringify(v)),docs[v.date]||lsGet("doc:"+v.date));}}}catch(e){}if(S.hist)renderHistory(false)}}
+function renderHistory(loading){const p=$("#panel");p.textContent="";
+  p.append(el("div",{class:"ph"},el("div",{style:"flex:1"},el("div",{class:"no",text:`Неделя ${weekNo()} из 6 · завершено тренировок: ${P.log.length}`}),el("h3",{id:"shTitle",text:"История"})),el("button",{class:"ib",onclick:closeSheet,"aria-label":"Закрыть"},"✕")));
+  const today=kyivToday();let shown=0;
+  for(let k=0;k<histDays;k++){const date=addDays(today,-k);const doc=docs[date]||lsGet("doc:"+date);const fins=P.log.filter(e=>e.date===date).map(e=>e.day);
+    const keys=new Set(fins);if(doc&&doc.d)for(const[key,r]of Object.entries(doc.d)){if(Object.values(r.s||{}).some(a=>a.some(Boolean))||Object.values(r.c||{}).some(Boolean)||Object.values(r.w||{}).some(Boolean))keys.add(key)}
+    if(!keys.size)continue;shown++;
+    const dt=parseD(date);const card=el("div",{class:"hcard"});
+    card.append(el("div",{class:"hd",text:`${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}, ${WD[dt.getUTCDay()]}`}));
+    if(doc&&!docs[date])docs[date]=doc;
+    for(const key of keys){const day=dayByKey(key);if(!day)continue;const u=units(day,date);const fin=fins.includes(key);
+      card.append(el("div",{class:"hrow"},el("b",{text:`${day.short} · ${day.title}`}),el("span",{class:fin?"hok":"hno",text:fin?` ✓ завершена · ${u.done} из ${u.total}`:` не завершена · ${u.done} из ${u.total}`})));
+      const r=doc&&doc.d&&doc.d[key];if(r&&r.w){const ul=el("ul",{class:"hw"});for(const[i,v]of Object.entries(r.w)){if(!v)continue;const it=day.items[+i];if(it)ul.append(el("li",{},el("span",{text:it.name+": "}),el("b",{text:v})))}if(ul.children.length)card.append(ul)}
+      card.append(el("button",{class:"go",style:"margin-top:6px",onclick:()=>{closeSheet();S.date=date;S.tab=key;S.picked=true;render();window.scrollTo({top:0})}},"Открыть день"))}
+    p.append(card)}
+  if(!shown)p.append(el("p",{class:"lead",text:loading?"Загружаю…":"За это время отметок пока нет. Отмечай подходы и завершай тренировки — здесь появится история."}));
+  p.append(el("button",{class:"go",style:"margin-top:10px;width:100%",onclick:()=>{histDays+=31;openHistory()}},"Показать ещё месяц"));
+  p.append(el("p",{class:"lead",text:mode==="db"?"Всё хранится в твоём аккаунте Claude, ничего не удаляется само.":"Всё хранится на этом телефоне и не удаляется само, пока ты не удалишь приложение."}))}
+$("#histBtn").addEventListener("click",openHistory);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&(S.sheet||S.hist))closeSheet()});
 
 // ---------- rest timer ----------
 let T={end:0,dur:0,label:"",fired:false};let tick=null;let actx=null;
@@ -449,7 +493,7 @@ document.addEventListener("pointerdown",unlockAudio,{once:true});
 function start(hot){
   const ls=lsGet("settings");if(ls)Object.assign(S,{week:ls.week||S.week,theme:ls.theme||S.theme,auto:ls.auto!==false});
   if(hot&&hot.date){S.date=hot.date;S.tab=hot.tab||null}
-  const lp=lsGet("progress");if(lp&&Array.isArray(lp.log))P={log:lp.log,next:lp.next||null};
+  const lp=lsGet("progress");if(lp&&Array.isArray(lp.log))P={log:lp.log,next:lp.next||null,week:lp.week||(ls&&ls.week==="2"?2:ls&&ls.week==="6"?6:1),wc:lp.wc||0};else if(ls&&ls.week)P.week=ls.week==="2"?2:ls.week==="6"?6:1;
   S._seenToday=kyivToday();
   const t=lsGet("timer");if(t&&t.end&&t.end-Date.now()>-30000){T=t;$("#tbar").classList.add("on");if(T.fired)$("#tbar").classList.add("end");runTick()}
   render();setStatus("");
@@ -469,9 +513,9 @@ async function connect(){
     for(const k in loaded){if(loaded[k]!=="ok")delete loaded[k]}
     // settings
     loaded.progress="loading";
-    db.collection("data/users/"+uid).doc("progress").get().then(s=>{const remote=s.exists?s.data():null;const m=mergeProg(remote,P);const changed=JSON.stringify(m)!==JSON.stringify(remote?{log:remote.log||[],next:remote.next||null}:null);P=m;loaded.progress="ok";lsSet("progress",P);if(changed&&(m.log.length||m.next))saveProg();render()}).catch(()=>{loaded.progress="local"});
+    db.collection("data/users/"+uid).doc("progress").get().then(s=>{const remote=s.exists?s.data():null;const m=mergeProg(remote,P);const changed=!remote||JSON.stringify(m)!==JSON.stringify({log:remote.log||[],next:remote.next||null,week:remote.week||1,wc:remote.wc||0});P=m;loaded.progress="ok";lsSet("progress",P);if(changed&&(m.log.length||m.next))saveProg();render()}).catch(()=>{loaded.progress="local"});
     loaded.settings="loading";
-    db.collection("data/users/"+uid).doc("settings").get().then(s=>{loaded.settings="ok";if(s.exists){const v=s.data();if(v.week)S.week=v.week;if(v.theme)S.theme=v.theme;if(v.auto===false)S.auto=false;lsSet("settings",{week:S.week,theme:S.theme,auto:S.auto})}else if(lsGet("settings"))saveSettings();render()}).catch(()=>{loaded.settings="ok"});
+    db.collection("data/users/"+uid).doc("settings").get().then(s=>{loaded.settings="ok";if(s.exists){const v=s.data();if(v.week&&!P.week)P.week=v.week==="2"?2:v.week==="6"?6:1;if(v.theme)S.theme=v.theme;if(v.auto===false)S.auto=false;lsSet("settings",{week:S.week,theme:S.theme,auto:S.auto})}else if(lsGet("settings"))saveSettings();render()}).catch(()=>{loaded.settings="ok"});
     render();setStatus("");
   }catch(e){clearTimeout(fallback);if(mode==="init"){mode="local";for(const k in loaded)if(loaded[k]!=="ok")delete loaded[k];render();setStatus("")}}
 }
