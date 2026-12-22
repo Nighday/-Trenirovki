@@ -273,24 +273,29 @@ const ORDER = DAYS.filter(d=>!d.rest_day).map(d=>d.key);   // Days 1-6 in turn; 
 const LASTKEY = ORDER[ORDER.length-1];
 const isRest = k => !ORDER.includes(k);
 function lastWork(){for(let i=P.log.length-1;i>=0;i--)if(ORDER.includes(P.log[i].day))return P.log[i];return null}
-function nextKey(){if(P.next&&ORDER.includes(P.next))return P.next;const last=lastWork();if(!last)return ORDER[0];return ORDER[(ORDER.indexOf(last.day)+1)%ORDER.length]}
+function nextKey(){if(P.next&&ORDER.includes(P.next))return P.next;
+  if(P.next){const i=DAYS.findIndex(d=>d.key===P.next);if(i>=0)for(let k=1;k<=DAYS.length;k++){const d=DAYS[(i+k)%DAYS.length];if(!d.rest_day)return d.key}}
+  /* older version pinned the recovery day as next: the next workout is the one after it */const last=lastWork();if(!last)return ORDER[0];return ORDER[(ORDER.indexOf(last.day)+1)%ORDER.length]}
 function roundLog(){let i=P.log.length-1;for(;i>=0;i--)if(P.log[i].day===LASTKEY)break;return P.log.slice(i+1)}   // finished since the last Day 6
 function wcNow(){return roundLog().filter(e=>!isRest(e.day)).length}
 function isFinished(date,key){return P.log.some(e=>e.date===date&&e.day===key)}
 function finishedOn(date){const e=[...P.log].reverse().find(e=>e.date===date);return e?e.day:null}
 function saveProg(){P.log=P.log.slice(-400);lsSet("progress",P);if(mode==="db"&&loaded.progress==="ok"){clearTimeout(writeQ.progress);writeQ.progress=setTimeout(async()=>{if(writing.progress){saveProg();return}writing.progress=true;try{await db.collection("data/users/"+uid).doc("progress").set(JSON.parse(JSON.stringify(P)))}catch(e){setStatus("Не удалось сохранить порядок тренировок в облако, он сохранён на телефоне.",true)}finally{writing.progress=false}},500)}}
-function mergeProg(remote,local){const out={log:[],next:null};const seen=new Set();for(const e of [...(remote&&remote.log||[]),...(local&&local.log||[])]){const k=e.date+"|"+e.day;if(!seen.has(k)){seen.add(k);out.log.push(Object.assign({date:e.date,day:e.day},"prev"in e?{prev:e.prev}:{},"pw"in e?{pw:e.pw}:{},e.wu?{wu:1}:{}))}}out.next=remote?(remote.next||null):(local&&local.next||null);const src=remote&&remote.week?remote:local;out.week=(src&&src.week)||1;out.wc=(src&&src.wc)||0;out.ws=(src&&src.ws)||(local&&local.ws)||null;out.mode=(src&&src.mode)||(local&&local.mode)||null;return out}
+function mergeProg(remote,local){const out={log:[],next:null};const seen=new Set();for(const e of [...(remote&&remote.log||[]),...(local&&local.log||[])]){const k=e.date+"|"+e.day;if(!seen.has(k)){seen.add(k);out.log.push(Object.assign({date:e.date,day:e.day},"prev"in e?{prev:e.prev}:{},"pw"in e?{pw:e.pw}:{},e.wu?{wu:1}:{},e.sb?{sb:1}:{}))}}out.next=remote?(remote.next||null):(local&&local.next||null);const src=remote&&remote.week?remote:local;out.week=(src&&src.week)||1;out.wc=(src&&src.wc)||0;out.ws=(src&&src.ws)||(local&&local.ws)||null;out.mode=(src&&src.mode)||(local&&local.mode)||null;if(src&&src.sb)out.sb=1;return out}
 function finishDay(key){const n=nextKey();const rest=isRest(key);
   if(isFinished(S.date,key)){const last=P.log[P.log.length-1];const isLast=last&&last.date===S.date&&last.day===key;
     const ent=P.log.find(e=>e.date===S.date&&e.day===key);P.log=P.log.filter(e=>!(e.date===S.date&&e.day===key));
     if(isLast&&!rest)P.next=("prev"in last)?last.prev:key;
-    if(ent&&ent.wu){P.week=ent.pw||Math.max(1,(P.week||1)-1);S.weekToast=false}}
+    if(ent&&ent.wu){P.week=ent.pw||Math.max(1,(P.week||1)-1);S.weekToast=false}if(ent&&ent.sb)P.sb=1}
   else{const e={date:S.date,day:key,prev:P.next||null,pw:P.week||1,pwc:P.wc||0};touchDay(key);
-    if(!rest){P.next=key===n?null:n;if(key===LASTKEY){P.week=(P.week||1)+1;e.wu=1;S.weekToast=true}}
+    if(!rest){P.next=key===n?null:n;if(key===LASTKEY){if(P.sb){delete P.sb;e.sb=1}else{P.week=(P.week||1)+1;e.wu=1;S.weekToast=true}}}
     P.log.push(e);schedule(S.date)}
   P.wc=wcNow();saveProg();render()}
 // program week = one round of Days 1-6: it changes when Day 6 is finished, not on calendar Mondays
-function rollWeek(){if(P.mode!=="round"){P.mode="round";P.wc=wcNow();saveProg()}}
+function rollWeek(){if(P.mode!=="round"){P.mode="round";
+    /* switching mid-round: if the calendar already moved the week during this round, finishing Day 6 must not move it again */
+    const r=roundLog().filter(e=>!isRest(e.day));if(r.length&&(r[0].pw||1)<(P.week||1))P.sb=1;
+    P.wc=wcNow();saveProg()}}
 function setWeekMode(v){const cur=modeOf(P.week);if(cur===v)return;const base=P.week-weekNo(P.week);P.week=base+(v==="1"?1:v==="6"?6:2);saveProg();const d=docs[S.date];if(d&&!isFinished(S.date,S.tab)){d.wk=P.week;schedule(S.date)}render()}
 function defaultTab(date){const doc=docs[date];const k=doc&&doc.day;const inProg=k&&!isFinished(date,k)&&units(dayByKey(k),date).done>0;
   if(date===kyivToday())return inProg?k:nextKey();return finishedOn(date)||k||nextKey()}
@@ -339,8 +344,8 @@ function render(){
   nb.append(el("div",{class:"nl"},el("span",{class:"k",text:"Очередная тренировка"}),el("b",{text:`${nd.short} · ${nd.title}`}),el("span",{class:"np",text:" не пройдена"}),
     lw?el("span",{class:"k",style:"margin-top:2px",text:`прошлая: ${dayByKey(lw.day).short} · ${dayByKey(lw.day).title}, ${ago(lw.date)}`}):null));
   if(S.tab!==nk)nb.append(el("button",{class:"go",onclick:()=>{S.tab=nk;S.picked=true;render();window.scrollTo({top:0})}},"Открыть"));
-  const rl=roundLog();
-  for(const [idx,d] of DAYS.entries()){const dn=rl.some(e=>e.day===d.key);const st=(d.key===nk?" nx":"")+(d.rest_day?" rest":"");const b=el("button",{class:"tab"+st+(dn?" done":""),title:d.key===nk?"очередная, не пройдена":dn?"сделана в этом круге":d.rest_day?"по желанию в день отдыха":"",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>{S.tab=d.key;S.picked=true;clearToast();render();window.scrollTo({top:0})}},el("span",{class:"tn",text:d.rest_day?"○":String(idx+1)}),el("span",{class:"tl",text:d.tab||d.short}));tabs.append(b)}
+  const rl=roundLog();const lw0=lastWork();const fresh=!rl.some(e=>!isRest(e.day));
+  for(const [idx,d] of DAYS.entries()){const dn=rl.some(e=>e.day===d.key)||(fresh&&lw0&&lw0.day===d.key&&d.key!==nk);const st=(d.key===nk?" nx":"")+(d.rest_day?" rest":"");const b=el("button",{class:"tab"+st+(dn?" done":""),title:d.key===nk?"очередная, не пройдена":dn?"сделана в этом круге":d.rest_day?"по желанию в день отдыха":"",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>{S.tab=d.key;S.picked=true;clearToast();render();window.scrollTo({top:0})}},el("span",{class:"tn",text:d.rest_day?"○":String(idx+1)}),el("span",{class:"tl",text:d.tab||d.short}));tabs.append(b)}
   $("#legend").textContent=`Тренировки по очереди, через день · оранжевая рамка — очередная · ✓ — сделана в этом круге (Дни 1–6) · ○ Отдых — по желанию между тренировками`;
   renderDay();
 }
