@@ -153,6 +153,25 @@ header h1{font-size:20px;margin:0;flex:1}
 .panel h4{margin:16px 0 4px;font-size:16px}
 .hw{margin:4px 0 0;padding-left:18px;font-size:14px;color:var(--tx2)}
 .altbtn{margin-top:10px}
+.bw{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.bw .bt{font-weight:650}
+.bw .bs{font-size:13px;color:var(--tx2);margin-top:2px}
+.bwrow{display:flex;gap:8px;margin-top:8px;align-items:center}
+.bwrow input{flex:1;min-width:0;font-size:18px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+.bwrow input::placeholder{color:var(--tx2)}
+.bwrow .go{min-height:48px}
+.bwv{display:flex;align-items:baseline;gap:10px;margin-top:4px;flex-wrap:wrap}
+.bwv b{font-size:24px;font-variant-numeric:tabular-nums}
+.bwv span{font-size:14px;color:var(--tx2)}
+.bwerr{font-size:13px;color:var(--warn);margin-top:4px}
+.bwchart{margin:8px 0 2px}
+.bwchart svg{width:100%;height:auto;display:block}
+.bwl{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.bwl .d{flex:1}
+.bwl .d small{display:block;font-size:12px;color:var(--tx2)}
+.bwl b{font-variant-numeric:tabular-nums}
+.bwl .dl{font-size:13px;color:var(--tx2);min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+.bwl .x{min-width:36px;height:36px;border-radius:10px;color:var(--tx2)}
 /* figure drawing */
 .fig line,.thumb line,.fig path,.thumb path{stroke-linecap:round;fill:none}
 .fig line.o,.thumb line.o{stroke:var(--pn)}
@@ -394,6 +413,7 @@ function renderDay(){
     head.append(el("div",{class:"wkhint",text:S.weekToast?`Началась неделя ${weekNo()} — подходы обновились.`:`Неделя программы = круг из 6 тренировок. Сделано в этом круге: ${wcNow()} из 6, неделя сменится после «День 6 · Ноги B».`}))}
   if(day.lead)head.append(el("p",{class:"lead",text:day.lead}));
   box.append(head);
+  const bc=bwCard(day);if(bc)box.append(bc);
   const rec=(docs[S.date]&&docs[S.date].d[day.key])||{s:{},w:{},c:{}};
   day.items.forEach((it,i)=>box.append(it.sets?exCard(day,it,i,rec):simpleCard(day,it,i,rec)));
   const fin=isFinished(S.date,day.key);const nk2=nextKey();
@@ -469,12 +489,64 @@ function renderSheet(){
   if(alt)p.append(el("button",{class:"go altbtn",onclick:()=>openSheet(alt,null)},`Вариант: № ${alt} ${CAT[alt].name} →`));
   drawFig();$("#panel").scrollTop=0}
 $("#shade").addEventListener("click",closeSheet);
+// ---------- body weight at the start of each program week ----------
+// kept apart from the workout marks (key "body"): one entry per program week, kg null = deleted
+let B={list:[]};
+function bwAll(){return B.list.filter(e=>e&&e.kg!=null).sort((a,b)=>a.w-b.w||String(a.date).localeCompare(String(b.date)))}
+function bwFor(w){return B.list.find(e=>e&&e.w===w&&e.kg!=null)||null}
+function bwPrev(w){const a=bwAll().filter(e=>e.w<w);return a.length?a[a.length-1]:null}
+function fmtKg(v){return (Math.round(v*10)/10).toFixed(1).replace(".",",")}
+function fmtDelta(d){d=Math.round(d*10)/10;return d===0?"±0":(d>0?"+":"−")+fmtKg(Math.abs(d))}
+function parseKg(s){const t=String(s||"").trim().replace(",",".").replace(/[^0-9.]/g,"");if(!/^\d{2,3}(\.\d+)?$/.test(t))return null;const v=Math.round(parseFloat(t)*10)/10;return v>=25&&v<=300?v:null}
+function saveBody(){lsSet("body",B);if(mode==="db"&&loaded.body==="ok"){clearTimeout(writeQ.body);writeQ.body=setTimeout(async()=>{try{await db.collection("data/users/"+uid).doc("body").set(JSON.parse(JSON.stringify(B)))}catch(e){setStatus("Не удалось сохранить вес в облако, он сохранён на телефоне.",true)}},500)}}
+function setBody(w,kg){const i=B.list.findIndex(e=>e&&e.w===w);const e={w,date:kyivToday(),kg,t:Date.now()};if(i>=0){if(kg==null)e.date=B.list[i].date;B.list[i]=e}else B.list.push(e);saveBody()}
+function mergeBody(a,b){const m=new Map();for(const e of[...(a&&a.list||[]),...(b&&b.list||[])]){if(!e||typeof e.w!=="number")continue;const o=m.get(e.w);if(!o||(e.t||0)>(o.t||0))m.set(e.w,e)}return {list:[...m.values()].sort((x,y)=>x.w-y.w)}}
+function bwDate(s){const d=parseD(s);return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`}
+function bwInput(w,after){const box=el("div");const inp=el("input",{type:"text",inputmode:"decimal",enterkeyhint:"done",placeholder:"Вес, кг (напр. 73,4)","aria-label":"Вес тела, кг",autocomplete:"off"});
+  inp.value=S.bwDraft||"";const err=el("div",{class:"bwerr"});
+  const go=()=>{const v=parseKg(inp.value);if(v==null){err.textContent="Введи вес числом, например 73,4";return}S.bwDraft="";S.bwEdit=false;setBody(w,v);inp.blur();after()};
+  inp.addEventListener("input",()=>{S.bwDraft=inp.value;err.textContent=""});
+  inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}});
+  box.append(el("div",{class:"bwrow"},inp,el("button",{class:"go",onclick:go},"Записать")),err);return box}
+function bwCard(day){
+  if(day.rest_day||S.date!==kyivToday())return null;
+  const w=P.week||1,cur=bwFor(w),first=day.key===ORDER[0];
+  if(cur&&!first&&!S.bwEdit)return null;          // on Days 2–6 the card shows only while this week's weight is missing
+  const c=el("div",{class:"bw"});
+  c.append(el("div",{class:"bt",text:`Вес тела · неделя ${weekNo(w)} из 6`}));
+  if(cur&&!S.bwEdit){const pr=bwPrev(w);
+    c.append(el("div",{class:"bwv"},el("b",{text:fmtKg(cur.kg)+" кг"}),el("span",{text:pr?`${fmtDelta(cur.kg-pr.kg)} кг к прошлой записи`:"первая запись"})));
+    c.append(el("div",{class:"bs",text:`Записан ${bwDate(cur.date)}`}));
+    c.append(el("div",{class:"bwrow"},el("button",{class:"go",onclick:()=>{S.bwEdit=true;S.bwDraft=fmtKg(cur.kg);render()}},"Изменить"),el("button",{class:"go",onclick:openHistory},"График и все записи →")))}
+  else{c.append(el("div",{class:"bs",text:"Утром натощак, один раз в начале недели программы."}));
+    c.append(bwInput(w,render));
+    if(S.bwEdit&&cur)c.append(el("button",{class:"go",style:"margin-top:6px",onclick:()=>{S.bwEdit=false;S.bwDraft="";render()}},"Отмена"))}
+  return c}
+function bwChart(list){const W=340,H=130,L=40,R=10,T=12,Bm=24;const ks=list.map(e=>e.kg);let lo=Math.min(...ks),hi=Math.max(...ks);
+  if(hi-lo<2){const m=(hi+lo)/2;lo=m-1;hi=m+1}const n=list.length;
+  const X=i=>n===1?L+(W-L-R)/2:L+i*(W-L-R)/(n-1),Y=v=>T+(hi-v)*(H-T-Bm)/(hi-lo);
+  const pts=list.map((e,i)=>`${X(i).toFixed(1)},${Y(e.kg).toFixed(1)}`).join(" ");
+  const step=Math.max(1,Math.ceil(n/6));let lab="";list.forEach((e,i)=>{if(i%step&&i!==n-1)return;const d=parseD(e.date);lab+=`<text x="${X(i).toFixed(1)}" y="${H-6}" text-anchor="middle" style="font-size:11px;fill:var(--tx2)">${d.getUTCDate()}.${pad2(d.getUTCMonth()+1)}</text>`});
+  const g=[hi,(hi+lo)/2,lo].map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" style="stroke:var(--line)"/><text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end" style="font-size:11px;fill:var(--tx2)">${fmtKg(v)}</text>`).join("");
+  const dots=list.map((e,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(e.kg).toFixed(1)}" r="4" style="fill:var(--acc)"/>`).join("");
+  const box=el("div",{class:"bwchart"});box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График веса тела">${g}<polyline points="${pts}" fill="none" style="stroke:var(--acc);stroke-width:2.5;stroke-linejoin:round"/>${dots}${lab}</svg>`;return box}
+function bwBlock(){const box=el("div");const all=bwAll();const w=P.week||1;
+  box.append(el("h4",{text:"Вес тела в начале недели"}));
+  if(all.length>=2){const d=all[all.length-1].kg-all[0].kg;box.append(el("div",{class:"mcap",text:`С ${bwDate(all[0].date)}: ${fmtDelta(d)} кг (${fmtKg(all[0].kg)} → ${fmtKg(all[all.length-1].kg)})`}));box.append(bwChart(all))}
+  else if(all.length===1)box.append(el("div",{class:"mcap",text:"График появится со второй недели."}));
+  if(!bwFor(w)||S.bwEdit){box.append(el("div",{class:"mcap",text:`Неделя ${weekNo(w)} из 6: вес ещё не записан. Утром натощак.`}));box.append(bwInput(w,()=>renderHistory(false)))}
+  [...all].reverse().forEach(e=>{const pr=bwPrev(e.w);
+    box.append(el("div",{class:"bwl"},el("div",{class:"d"},el("span",{text:bwDate(e.date)}),el("small",{text:`неделя ${weekNo(e.w)} из 6`})),el("b",{text:fmtKg(e.kg)+" кг"}),el("span",{class:"dl",text:pr?fmtDelta(e.kg-pr.kg):""}),
+      el("button",{class:"x","aria-label":`Удалить вес за ${bwDate(e.date)}`,onclick:()=>{if(confirm(`Удалить запись ${fmtKg(e.kg)} кг за ${bwDate(e.date)}?`)){setBody(e.w,null);renderHistory(false)}}},"✕")))});
+  return box}
 // ---------- history ----------
 let histDays=31;
 async function openHistory(){S.hist=true;$("#sheet").classList.add("open");document.body.style.overflow="hidden";renderHistory(true);
   if(mode==="db"){const from=addDays(kyivToday(),-histDays+1);try{const q=await db.collection("data/users/"+uid).where("date",">=",from).get();for(const sn of q.docs){if(!sn.exists)continue;const v=migDoc(sn.data());if(loaded[v.date]!=="ok"){docs[v.date]=mergeDocs(JSON.parse(JSON.stringify(v)),docs[v.date]||lsDoc(v.date));}}}catch(e){}if(S.hist)renderHistory(false)}}
 function renderHistory(loading){const p=$("#panel");p.textContent="";
   p.append(el("div",{class:"ph"},el("div",{style:"flex:1"},el("div",{class:"no",text:`Неделя ${weekNo()} из 6 · завершено тренировок: ${P.log.length}`}),el("h3",{id:"shTitle",text:"История"})),el("button",{class:"ib",onclick:closeSheet,"aria-label":"Закрыть"},"✕")));
+  p.append(bwBlock());
+  p.append(el("h4",{text:"Тренировки"}));
   const today=kyivToday();let shown=0;
   for(let k=0;k<histDays;k++){const date=addDays(today,-k);const doc=docs[date]||lsDoc(date);const fins=P.log.filter(e=>e.date===date).map(e=>e.day);
     const keys=new Set(fins);if(doc&&doc.d)for(const[key,r]of Object.entries(doc.d)){if(Object.values(r.s||{}).some(a=>a.some(Boolean))||Object.values(r.c||{}).some(Boolean)||Object.values(r.w||{}).some(Boolean))keys.add(key)}
@@ -577,6 +649,7 @@ function start(hot){
   const ls=lsGet("settings");if(ls)Object.assign(S,{week:ls.week||S.week,theme:ls.theme||S.theme,auto:ls.auto!==false});
   if(hot&&hot.date){S.date=hot.date;S.tab=hot.tab||null}
   const lp=lsGet("progress");if(lp&&Array.isArray(lp.log))P={log:lp.log,next:lp.next||null,week:lp.week||(ls&&ls.week==="2"?2:ls&&ls.week==="6"?6:1),wc:lp.wc||0,ws:lp.ws||null};else if(ls&&ls.week)P.week=ls.week==="2"?2:ls.week==="6"?6:1;
+  const lb=lsGet("body");if(lb&&Array.isArray(lb.list))B={list:lb.list};
   S._seenToday=kyivToday();
   const t=lsGet("timer");if(t&&t.end&&t.end-Date.now()>-30000){T=t;$("#tbar").classList.add("on");if(T.fired)$("#tbar").classList.add("end");runTick()}
   render();setStatus("");
@@ -597,6 +670,8 @@ async function connect(){
     // settings
     loaded.progress="loading";
     db.collection("data/users/"+uid).doc("progress").get().then(s=>{const remote=s.exists?s.data():null;const m=mergeProg(remote,P);const changed=!remote||JSON.stringify(m)!==JSON.stringify({log:remote.log||[],next:remote.next||null,week:remote.week||1,wc:remote.wc||0,ws:remote.ws||null});P=m;loaded.progress="ok";lsSet("progress",P);if(changed&&(m.log.length||m.next))saveProg();render()}).catch(()=>{loaded.progress="local"});
+    loaded.body="loading";
+    db.collection("data/users/"+uid).doc("body").get().then(s=>{const remote=s.exists?s.data():null;const m=mergeBody(remote,B);const changed=JSON.stringify(m)!==JSON.stringify(mergeBody(remote,null));B=m;loaded.body="ok";lsSet("body",B);if(changed&&B.list.length)saveBody();render()}).catch(()=>{loaded.body="local"});
     loaded.settings="loading";
     db.collection("data/users/"+uid).doc("settings").get().then(s=>{loaded.settings="ok";if(s.exists){const v=s.data();if(v.week&&!P.week)P.week=v.week==="2"?2:v.week==="6"?6:1;if(v.theme)S.theme=v.theme;if(v.auto===false)S.auto=false;lsSet("settings",{week:S.week,theme:S.theme,auto:S.auto})}else if(lsGet("settings"))saveSettings();render()}).catch(()=>{loaded.settings="ok"});
     render();setStatus("");
