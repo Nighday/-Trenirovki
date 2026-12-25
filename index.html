@@ -386,13 +386,19 @@ function render(){
   const lw=lastWork();
   nb.append(el("div",{class:"nl"},el("span",{class:"k",text:"Очередная тренировка"}),el("b",{text:`${nd.short} · ${nd.title}`}),el("span",{class:"np",text:" не пройдена"}),
     lw?el("span",{class:"k",style:"margin-top:2px",text:`прошлая: ${dayByKey(lw.day).short} · ${dayByKey(lw.day).title}, ${ago(lw.date)}`}):null));
-  if(S.tab!==nk)nb.append(el("button",{class:"go",onclick:()=>{S.tab=nk;S.picked=true;render();window.scrollTo({top:0})}},"Открыть"));
+  if(S.tab!==nk)nb.append(el("button",{class:"go",onclick:()=>openTab(nk,false)},"Открыть"));
   const rl=roundLog();const lw0=lastWork();const fresh=!rl.some(e=>!isRest(e.day));
-  for(const [idx,d] of DAYS.entries()){const dn=rl.some(e=>e.day===d.key)||(fresh&&lw0&&lw0.day===d.key&&d.key!==nk);const st=(d.key===nk?" nx":"")+(d.rest_day?" rest":"");const b=el("button",{class:"tab"+st+(dn?" done":""),title:d.key===nk?"очередная, не пройдена":dn?"сделана в этом круге":d.rest_day?"по желанию в день отдыха":"",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>{S.tab=d.key;S.picked=true;clearToast();render();window.scrollTo({top:0})}},el("span",{class:"tn",text:d.rest_day?"○":String(idx+1)}),el("span",{class:"tl",text:d.tab||d.short}));tabs.append(b)}
+  for(const [idx,d] of DAYS.entries()){const dn=rl.some(e=>e.day===d.key)||(fresh&&lw0&&lw0.day===d.key&&d.key!==nk);const st=(d.key===nk?" nx":"")+(d.rest_day?" rest":"");const b=el("button",{class:"tab"+st+(dn?" done":""),title:d.key===nk?"очередная, не пройдена":dn?"сделана в этом круге":d.rest_day?"по желанию в день отдыха":"",role:"tab","aria-selected":String(d.key===S.tab),"aria-label":`${d.short}, ${d.title}`,onclick:()=>openTab(d.key,dn)},el("span",{class:"tn",text:d.rest_day?"○":String(idx+1)}),el("span",{class:"tl",text:d.tab||d.short}));tabs.append(b)}
   $("#legend").textContent=`Тренировки по очереди, через день · оранжевая рамка — очередная · ✓ — сделана в этом круге (Дни 1–6) · ○ Отдых — по желанию между тренировками`;
   renderDay();
 }
 function clearToast(){S.weekToast=false}
+// a day done in this round opens on the date it was done (with its ticks, weights, notes and time), not as an empty sheet for the date on screen
+function doneDate(key){const rl=roundLog();for(let i=rl.length-1;i>=0;i--)if(rl[i].day===key)return rl[i].date;const lw=lastWork();return lw&&lw.day===key?lw.date:null}
+function openTab(key,dn){clearToast();const dd=dn?doneDate(key):null;
+  if(dd&&dd!==S.date&&!isFinished(S.date,key)){if(!S.back)S.back=S.date;S.date=dd}
+  else if(!dn&&S.back){S.date=S.back;S.back=null}
+  S.tab=key;S.picked=true;render();window.scrollTo({top:0})}
 function fullDay(d,date){const u=units(d,date);return u.total>0&&u.done===u.total}
 function ago(date){const t=kyivToday();if(date===t)return "сегодня";if(date===addDays(t,-1))return "вчера";const d=parseD(date);return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`}
 function busy(){return loaded[S.date]==="loading"}
@@ -663,9 +669,9 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(T.end||swAnyRunning())wake(true);if(T.end)runTick();const t=kyivToday();if(S._seenToday&&S._seenToday!==t&&S.date===S._seenToday){S.date=t;S.tab=null;S.picked=false}S._seenToday=t;render()}});
 
 // ---------- controls ----------
-$("#prevDay").addEventListener("click",()=>{S.date=addDays(S.date,-1);S.tab=null;S.picked=false;render()});
-$("#nextDay").addEventListener("click",()=>{if(S.date<kyivToday()){S.date=addDays(S.date,1);S.tab=null;S.picked=false;render()}});
-$("#toToday").addEventListener("click",()=>{S.date=kyivToday();S.tab=null;S.picked=false;render()});
+$("#prevDay").addEventListener("click",()=>{S.back=null;S.date=addDays(S.date,-1);S.tab=null;S.picked=false;render()});
+$("#nextDay").addEventListener("click",()=>{S.back=null;if(S.date<kyivToday()){S.date=addDays(S.date,1);S.tab=null;S.picked=false;render()}});
+$("#toToday").addEventListener("click",()=>{S.back=null;S.date=kyivToday();S.tab=null;S.picked=false;render()});
 $("#themeBtn").addEventListener("click",()=>{S.theme=S.theme==="auto"?(matchMedia("(prefers-color-scheme: dark)").matches?"light":"dark"):S.theme==="dark"?"light":"dark";saveSettings();render()});
 for(const r of DATA.rules)$("#rules").append(el("li",{text:r}));
 $("#tauto").textContent="";
