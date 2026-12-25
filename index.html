@@ -329,6 +329,7 @@ function finishDay(key){const n=nextKey();const rest=isRest(key);
     if(isLast&&!rest)P.next=("prev"in last)?last.prev:key;
     if(ent&&ent.wu){P.week=ent.pw||Math.max(1,(P.week||1)-1);S.weekToast=false}if(ent&&ent.sb)P.sb=1}
   else{const e={date:S.date,day:key,prev:P.next||null,pw:P.week||1,pwc:P.wc||0};touchDay(key);
+    swPause(S.date,key);{const t=swElapsed(S.date,key);if(t>0)saveTime(S.date,key,t)}
     if(!rest){P.next=key===n?null:n;if(key===LASTKEY){if(P.sb){delete P.sb;e.sb=1}else{P.week=(P.week||1)+1;e.wu=1;S.weekToast=true}}}
     P.log.push(e);schedule(S.date)}
   P.wc=wcNow();saveProg();render()}
@@ -347,6 +348,7 @@ function mergeDocs(a,b){ // OR of ticks, prefer non-empty text
     for(const[i,arr]of Object.entries(r.s||{})){const x=o.s[i]||[];o.s[i]=arr.map((v,j)=>!!(v||x[j]));for(let j=arr.length;j<x.length;j++)o.s[i][j]=!!x[j]}
     for(const[i,v]of Object.entries(r.c||{}))o.c[i]=!!(v||o.c[i]);
     for(const[i,v]of Object.entries(r.w||{}))if(v&&!o.w[i])o.w[i]=v}
+  if(b&&b.tm){out.tm=out.tm||{};for(const[k,v]of Object.entries(b.tm))if(v&&!out.tm[k])out.tm[k]=v}
   if(!out.day&&b&&b.day)out.day=b.day;return out}
 
 function loadDate(date){
@@ -361,7 +363,7 @@ function loadDate(date){
     let needWrite=false;if(hasTicks(localNow)){doc=mergeDocs(doc,localNow);needWrite=JSON.stringify(doc)!==JSON.stringify(remote)}
     docs[date]=doc;loaded[date]="ok";if(date===S.date&&!S.picked)S.tab=defaultTab(date);if(before==="local")setStatus("");if(needWrite)schedule(date);render()})
   .catch(e=>{done=true;clearTimeout(timer);if(!docs[date])docs[date]=local||blankDoc(date);loaded[date]="local";setStatus("Не удалось открыть сохранённые отметки, пока сохраняю на телефоне.",true);render()})}
-function hasTicks(d){return !!(d&&d.d&&Object.values(d.d).some(r=>Object.values(r.s||{}).some(a=>a.some(Boolean))||Object.values(r.c||{}).some(Boolean)||Object.values(r.w||{}).some(Boolean)))}
+function hasTicks(d){return !!(d&&((d.tm&&Object.values(d.tm).some(Boolean))||d.d&&Object.values(d.d).some(r=>Object.values(r.s||{}).some(a=>a.some(Boolean))||Object.values(r.c||{}).some(Boolean)||Object.values(r.w||{}).some(Boolean))))}
 
 function setStatus(t,err){const s=$("#status");s.textContent=t||(mode==="db"?"Отметки сохраняются в твоём аккаунте Claude и видны только тебе.":mode==="local"?"Отметки сохраняются только в этом браузере на этом телефоне.":"");s.classList.toggle("err",!!err)}
 
@@ -403,10 +405,12 @@ function renderDay(){
   const pct=u.total?Math.round(u.done/u.total*100):0;
   head.append(el("div",{class:"prog"},el("div",{class:"bar","role":"progressbar","aria-valuenow":String(pct),"aria-valuemin":"0","aria-valuemax":"100"},el("i",{style:`width:${pct}%`})),el("b",{text:`${u.done} из ${u.total}`})));
   // stopwatch
-  const sw=el("div",{class:"sw"},el("div",{class:"t"},el("span",{class:"lbl",text:"Время тренировки"}),el("span",{id:"swT",text:fmtT(swElapsed())})),
+  const sw=el("div",{class:"sw"},el("div",{class:"t"},el("span",{class:"lbl",text:`Время: ${day.short}`}),el("span",{id:"swT",text:fmtT(swElapsed())})),
     el("button",{class:"go",id:"swGo",onclick:swToggle},swRunning()?"Пауза":(swElapsed()?"Дальше":"Старт")),
-    el("button",{class:"ib",onclick:swReset,"aria-label":"Сбросить секундомер"},"↺"));
-  head.append(sw);
+    el("button",{class:"ib",onclick:swEdit,"aria-label":"Поправить время тренировки"},"✎"),
+    el("button",{class:"ib",id:"swRst",onclick:swReset,"aria-label":"Сбросить время этой тренировки"},"↺"));
+  head.append(sw);head.append(el("div",{id:"swEdit"}));
+  if(swRunning()&&S.date<kyivToday())head.append(el("div",{class:"wkhint",text:"Секундомер этого дня не остановили. Нажми «Пауза» и поправь время карандашом ✎."}));
   {const m=modeFor(S.date);const seg=el("div",{class:"seg",role:"group","aria-label":"Неделя программы"});
     [["1","Неделя 1"],["2","2–5"],["6","6 разгрузка"]].forEach(([v,t])=>seg.append(el("button",{"aria-pressed":String(m===v),onclick:()=>setWeekMode(v)},t)));
     head.append(el("div",{class:"week"},el("span",{text:`Неделя ${weekNo()} из 6`}),seg));
@@ -555,7 +559,8 @@ function renderHistory(loading){const p=$("#panel");p.textContent="";
     card.append(el("div",{class:"hd",text:`${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}, ${WD[dt.getUTCDay()]}`}));
     if(doc&&!docs[date])docs[date]=doc;
     for(const key of keys){const day=dayByKey(key);if(!day)continue;const u=units(day,date);const fin=fins.includes(key);const full=u.total>0&&u.done===u.total;
-      card.append(el("div",{class:"hrow"},el("b",{text:`${day.short} · ${day.title}`}),el("span",{class:fin||full?"hok":"hno",text:fin?` ✓ завершена · ${u.done} из ${u.total}`:full?` ✓ всё отмечено · ${u.done} из ${u.total}`:` не завершена · ${u.done} из ${u.total}`})));
+      const tt=timeOf(date,key);
+      card.append(el("div",{class:"hrow"},el("b",{text:`${day.short} · ${day.title}`}),el("span",{class:fin||full?"hok":"hno",text:fin?` ✓ завершена · ${u.done} из ${u.total}`:full?` ✓ всё отмечено · ${u.done} из ${u.total}`:` не завершена · ${u.done} из ${u.total}`}),tt>0?el("span",{class:"hno",text:` · ⏱ ${fmtT(tt)}`}):null));
       const r=doc&&doc.d&&doc.d[key];if(r&&r.w){const ul=el("ul",{class:"hw"});for(const[i,v]of Object.entries(r.w)){if(!v)continue;const it=day.items[+i];if(it)ul.append(el("li",{},el("span",{text:it.name+": "}),el("b",{text:v})))}if(ul.children.length)card.append(ul)}
       card.append(el("button",{class:"go",style:"margin-top:6px",onclick:()=>{closeSheet();S.date=date;S.tab=key;S.picked=true;render();window.scrollTo({top:0})}},"Открыть день"))}
     p.append(card)}
@@ -599,7 +604,7 @@ function unlockAudio(){try{if(!actx){const C=window.AudioContext||window.webkitA
 function beep(){try{if(!actx)return;const t0=actx.currentTime;[0,0.32,0.64,1.1].forEach((d,k)=>{const o=actx.createOscillator(),g=actx.createGain();o.type="sine";o.frequency.value=k===3?1320:880;g.gain.setValueAtTime(0.0001,t0+d);g.gain.exponentialRampToValueAtTime(0.5,t0+d+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+d+(k===3?0.5:0.22));o.connect(g).connect(actx.destination);o.start(t0+d);o.stop(t0+d+0.6)})}catch(e){}
   try{if(window.AndroidApp&&window.AndroidApp.vibrate)window.AndroidApp.vibrate();else if(navigator.vibrate)navigator.vibrate([300,150,300,150,500])}catch(e){}}
 function startTimer(sec,label){unlockAudio();T={end:Date.now()+sec*1000,dur:sec,label:label||"отдых",fired:false};lsSet("timer",T);$("#tbar").classList.add("on");$("#tbar").classList.remove("end");runTick();wake(true)}
-function stopTimer(){T={end:0,dur:0,label:"",fired:false};lsSet("timer",T);$("#tbar").classList.remove("on","end");clearInterval(tick);tick=null;wake(swRunning())}
+function stopTimer(){T={end:0,dur:0,label:"",fired:false};lsSet("timer",T);$("#tbar").classList.remove("on","end");clearInterval(tick);tick=null;wake(swAnyRunning())}
 function runTick(){clearInterval(tick);const f=()=>{const left=Math.round((T.end-Date.now())/1000);
   if(left<=0){$("#tleft").textContent="0:00";$("#tsub").textContent="Время! Следующий подход";$("#tpb").style.width="0%";if(!T.fired){T.fired=true;lsSet("timer",T);$("#tbar").classList.add("end");beep()}
     if(left<-30)stopTimer();return}
@@ -610,13 +615,35 @@ $("#tplus").addEventListener("click",()=>{unlockAudio();T.end+=15000;T.dur+=15;T
 $("#tminus").addEventListener("click",()=>{T.end-=15000;lsSet("timer",T);runTick()});
 $("#tstop").addEventListener("click",stopTimer);
 
-// ---------- workout stopwatch (per date) ----------
-function swGet(){return lsGet("sw:"+S.date)||{acc:0,start:0}}
-function swRunning(){return !!swGet().start}
-function swElapsed(){const s=swGet();return (s.acc+(s.start?Date.now()-s.start:0))/1000}
-function swToggle(){unlockAudio();const s=swGet();if(s.start){s.acc+=Date.now()-s.start;s.start=0}else s.start=Date.now();lsSet("sw:"+S.date,s);wake(!!s.start||!!T.end);render()}
-function swReset(){lsSet("sw:"+S.date,{acc:0,start:0});render()}
-setInterval(()=>{const e=$("#swT");if(e)e.textContent=fmtT(swElapsed())},500);
+// ---------- workout stopwatch (per date and per workout day) ----------
+// stored as tr5:sw:<date>:<day>; versions before 25.12.2026 kept one stopwatch per date (tr5:sw:<date>),
+// that value now belongs to the workout of that date (the finished one, else the one with marks)
+function swKey(date,key){return "sw:"+date+":"+key}
+function swOwner(date){const doc=docs[date]||lsDoc(date);return finishedOn(date)||(doc&&doc.day)||null}
+function swGet(date,key){date=date||S.date;key=key||S.tab;const v=lsGet(swKey(date,key));if(v)return v;
+  const old=lsGet("sw:"+date);if(old&&(old.acc||old.start)&&key===swOwner(date))return {acc:old.acc||0,start:old.start||0};return {acc:0,start:0}}
+function swPut(date,key,s){lsSet(swKey(date,key),{acc:Math.max(0,Math.round(s.acc||0)),start:s.start||0})}
+function swRunning(date,key){return !!swGet(date,key).start}
+function swAnyRunning(){return DAYS.some(d=>swRunning(S.date,d.key))}
+function swElapsed(date,key){const s=swGet(date,key);return (s.acc+(s.start?Date.now()-s.start:0))/1000}
+function swPause(date,key){const s=swGet(date,key);if(!s.start)return;s.acc+=Date.now()-s.start;s.start=0;swPut(date,key,s)}
+function swToggle(){unlockAudio();const s=swGet();if(s.start){s.acc+=Date.now()-s.start;s.start=0}else{for(const d of DAYS)if(d.key!==S.tab)swPause(S.date,d.key);s.start=Date.now()}
+  swPut(S.date,S.tab,s);wake(!!s.start||!!T.end);render()}
+// reset asks for a second tap when there is time to lose (no confirm(): the Android app shows no dialogs)
+let swArm=0;function swReset(){if(swElapsed()>=60&&Date.now()-swArm>4000){swArm=Date.now();const b=$("#swRst");if(b){b.textContent="0?";b.setAttribute("aria-label","Нажми ещё раз, чтобы сбросить время")}setTimeout(()=>{const b=$("#swRst");if(b&&Date.now()-swArm>=4000){b.textContent="↺"}},4100);return}
+  swArm=0;swPut(S.date,S.tab,{acc:0,start:0});saveTime(S.date,S.tab,0);render()}
+// the time of a workout also goes into that date's doc (tm: {day: seconds}), so «История» and the cloud keep it
+function saveTime(date,key,sec){const doc=docs[date]||(docs[date]=lsDoc(date)||blankDoc(date));doc.tm=doc.tm||{};if(sec>0)doc.tm[key]=Math.round(sec);else delete doc.tm[key];schedule(date)}
+function timeOf(date,key){const v=swElapsed(date,key);if(v>0)return v;const doc=docs[date]||lsDoc(date);return (doc&&doc.tm&&doc.tm[key])||0}
+function swEdit(){const box=$("#swEdit");if(!box)return;if(box.childNodes.length){box.textContent="";return}
+  const cur=Math.round(swElapsed()/60);const inp=el("input",{class:"wt",type:"text",inputmode:"numeric",enterkeyhint:"done",placeholder:"минуты, напр. 75","aria-label":"Время тренировки, минут",autocomplete:"off"});inp.value=cur?String(cur):"";
+  const msg=el("div",{class:"note"});
+  const ok=()=>{const t=inp.value.trim().replace(",",".");const m=/^(\d{1,2}):(\d{2})$/.exec(t);const v=m?(+m[1])*60+(+m[2]):(/^\d{1,3}$/.test(t)?+t:NaN);
+    if(!(v>=0&&v<=600)){msg.textContent="Напиши минуты числом (например 75) или часы:минуты (1:15).";return}
+    swPut(S.date,S.tab,{acc:v*60000,start:0});saveTime(S.date,S.tab,v*60);box.textContent="";render()};
+  inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();ok()}});
+  box.append(el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px"},inp,el("button",{class:"go",onclick:ok},"OK")),msg);inp.focus()}
+setInterval(()=>{const e=$("#swT");if(e&&S.tab)e.textContent=fmtT(swElapsed())},500);
 
 // screen wake lock while timing (where the browser allows it)
 let wl=null;async function wake(on){try{if(on&&!wl&&navigator.wakeLock){wl=await navigator.wakeLock.request("screen");wl.addEventListener("release",()=>{wl=null})}else if(!on&&wl){await wl.release();wl=null}}catch(e){}}
@@ -633,7 +660,7 @@ window.addEventListener("focusout",()=>setTimeout(pinSoon,60));
 if(window.visualViewport){visualViewport.addEventListener("resize",()=>{if(!typing())pinSoon()})}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&typing())document.activeElement.blur()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pinSoon()});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(T.end||swRunning())wake(true);if(T.end)runTick();const t=kyivToday();if(S._seenToday&&S._seenToday!==t&&S.date===S._seenToday){S.date=t;S.tab=null;S.picked=false}S._seenToday=t;render()}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(T.end||swAnyRunning())wake(true);if(T.end)runTick();const t=kyivToday();if(S._seenToday&&S._seenToday!==t&&S.date===S._seenToday){S.date=t;S.tab=null;S.picked=false}S._seenToday=t;render()}});
 
 // ---------- controls ----------
 $("#prevDay").addEventListener("click",()=>{S.date=addDays(S.date,-1);S.tab=null;S.picked=false;render()});
